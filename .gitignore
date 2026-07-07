@@ -1,3 +1,5 @@
 .backlog/remote/
 .backlog/local/
 .backlog/breakdowns/
+.agents/
+AGENTS.md
