@@ -10,52 +10,9 @@ function getStorage() {
   return globalThis.chrome?.storage?.local ?? null;
 }
 
-function loadTodosFromLocalStorage() {
-  try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (!raw) {
-      return [];
-    }
-
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveTodosToLocalStorage(todos) {
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(todos));
-  } catch {
-    // Ignore storage quota/access issues to avoid breaking UI interactions.
-  }
-}
-
-function mergeTodos(loadedTodos, currentTodos) {
-  const mergedById = new Map();
-
-  loadedTodos.forEach((todo) => {
-    mergedById.set(String(todo.id), todo);
-  });
-
-  currentTodos.forEach((todo) => {
-    mergedById.set(String(todo.id), todo);
-  });
-
-  return [...mergedById.values()];
-}
-
 // ── Persistence ────────────────────────────────────────────────
 
 function loadState() {
-  const localTodos = loadTodosFromLocalStorage();
-  if (localTodos.length > 0) {
-    state.todos = localTodos;
-    render();
-    return;
-  }
-
   const storage = getStorage();
   if (!storage) {
     render();
@@ -69,23 +26,13 @@ function loadState() {
       return;
     }
 
-    const loadedTodos = Array.isArray(result[STORAGE_KEY]) ? result[STORAGE_KEY] : [];
-
-    if (state.todos.length === 0) {
-      state.todos = loadedTodos;
-    } else {
-      state.todos = mergeTodos(loadedTodos, state.todos);
-    }
-
-    saveTodosToLocalStorage(state.todos);
+    state.todos = Array.isArray(result[STORAGE_KEY]) ? result[STORAGE_KEY] : [];
 
     render();
   });
 }
 
 function saveState() {
-  saveTodosToLocalStorage(state.todos);
-
   const storage = getStorage();
   if (!storage) {
     return;
@@ -120,9 +67,28 @@ function addTodo(text) {
 }
 
 function toggleTodo(id) {
+  const normalizedId = String(id);
+  const todo = state.todos.find((item) => String(item.id) === normalizedId);
+  if (!todo) {
+    return;
+  }
+
+  todo.done = !todo.done;
+  saveState();
+  render();
 }
 
 function deleteTodo(id) {
+  const normalizedId = String(id);
+  const initialLength = state.todos.length;
+  state.todos = state.todos.filter((item) => String(item.id) !== normalizedId);
+
+  if (state.todos.length === initialLength) {
+    return;
+  }
+
+  saveState();
+  render();
 }
 
 function setFilter(filter) {
@@ -142,13 +108,12 @@ function renderList() {
   const visible = getVisibleTodos();
   list.innerHTML = visible.map(todo => `
     <li class="todo-item${todo.done ? ' done' : ''}" data-id="${todo.id}">
-      <input class="todo-checkbox" type="checkbox" ${todo.done ? 'checked' : ''} />
+      <input class="todo-checkbox" type="checkbox" ${todo.done ? 'checked' : ''} aria-label="Mark task as done" />
       <span class="todo-text">${todo.text}</span>
       ${todo.priority ? `<span class="priority-badge priority-${todo.priority}">${todo.priority}</span>` : ''}
-      <button class="btn-delete" title="Delete">✕</button>
+      <button class="btn-delete" title="Delete" aria-label="Delete task">✕</button>
     </li>
   `).join('');
-  // TODO Task 2: wire checkbox and delete button via event delegation in initHandlers()
 }
 
 function renderEmptyState() {
@@ -185,6 +150,7 @@ function render() {
 function initHandlers() {
   const addForm = document.getElementById('add-form');
   const todoInput = document.getElementById('todo-input');
+  const todoList = document.getElementById('todo-list');
 
   addForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -193,6 +159,43 @@ function initHandlers() {
     if (added) {
       todoInput.value = '';
     }
+  });
+
+  // Event delegation keeps a single listener for all current and future list items.
+  todoList.addEventListener('click', (e) => {
+    const target = e.target;
+    if (!(target instanceof HTMLElement)) {
+      return;
+    }
+
+    const item = target.closest('.todo-item');
+    if (!item) {
+      return;
+    }
+
+    const id = item.dataset.id;
+    if (!id) {
+      return;
+    }
+
+    if (target.classList.contains('btn-delete')) {
+      deleteTodo(id);
+    }
+  });
+
+  todoList.addEventListener('change', (e) => {
+    const target = e.target;
+    if (!(target instanceof HTMLInputElement) || !target.classList.contains('todo-checkbox')) {
+      return;
+    }
+
+    const item = target.closest('.todo-item');
+    const id = item?.dataset.id;
+    if (!id) {
+      return;
+    }
+
+    toggleTodo(id);
   });
 
   // Options link
